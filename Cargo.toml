@@ -30,8 +30,8 @@ check-cfg = [ "cfg(tarpaulin)", "cfg(tarpaulin_include)", "cfg(coverage)", "cfg(
 
 [dependencies]
 async-trait = "0.1.92"
-chrono = "0.4.45"
 http = "1.5.0"
+jiff = "1.1.1"
 reqwest = "0.13.5"
 reqwest-middleware = "0.5.2"
 reqwest-retry = "0.9.1"
