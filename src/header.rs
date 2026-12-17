@@ -4,13 +4,16 @@ use std::time::Duration;
 #[cfg(not(test))]
 use std::time::SystemTime;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
+use jiff::fmt::rfc2822;
 #[cfg(test)]
 use mock_instant::thread_local::SystemTime;
 
 use crate::http::HeaderValue;
 use crate::http::header::{DATE, RETRY_AFTER};
 use crate::reqwest::Response;
+
+static RFC2822_PARSER: rfc2822::DateTimeParser = rfc2822::DateTimeParser::new();
 
 /// Name of non-standard [`X-RateLimit-Reset`] HTTP header.
 ///
@@ -40,7 +43,7 @@ pub enum RetryAfterHeaderValue {
     /// retry the request.
     ///
     /// The timestamp should be evaluated relative to the HTTP [`DATE`] header if present.
-    Timestamp(DateTime<Utc>),
+    Timestamp(Timestamp),
 
     /// The header contains a duration indicating how long to wait until the client can
     /// retry the request.
@@ -94,15 +97,16 @@ impl RetryAfterHeaderValue {
                     .headers()
                     .get(DATE)
                     .and_then(|val| val.to_str().ok())
-                    .and_then(|val| DateTime::parse_from_rfc2822(val).ok())
-                    .map(|d| d.to_utc().into())
+                    .and_then(|val| RFC2822_PARSER.parse_timestamp(val).ok())
+                    .and_then(|d| d.try_into().ok())
                     .unwrap_or_else(|| {
                         let now = SystemTime::now();
                         #[allow(clippy::useless_conversion)]
                         now.into()
                     });
 
-                std::time::SystemTime::from(ts)
+                std::time::SystemTime::try_from(ts)
+                    .ok()?
                     .duration_since(server_now)
                     .ok()
             },
@@ -125,8 +129,9 @@ pub fn parse_retry_after_header(val: &HeaderValue) -> Option<RetryAfterHeaderVal
         return Some(RetryAfterHeaderValue::SleepTime(Duration::from_secs(secs)));
     }
 
-    DateTime::parse_from_rfc2822(val)
-        .map(|date| RetryAfterHeaderValue::Timestamp(date.to_utc()))
+    RFC2822_PARSER
+        .parse_timestamp(val)
+        .map(RetryAfterHeaderValue::Timestamp)
         .ok()
 }
 
@@ -145,7 +150,9 @@ pub fn parse_x_rate_limit_reset_header(val: &HeaderValue) -> Option<RetryAfterHe
         .filter(|val| *val >= 0)
         .and_then(|val| {
             if (val as u64) >= Duration::from_secs(24 * 60 * 60).as_secs() {
-                DateTime::from_timestamp(val, 0).map(RetryAfterHeaderValue::Timestamp)
+                Timestamp::from_second(val)
+                    .map(RetryAfterHeaderValue::Timestamp)
+                    .ok()
             } else {
                 Some(RetryAfterHeaderValue::SleepTime(Duration::from_secs(val as u64)))
             }
@@ -280,12 +287,18 @@ mod tests {
 
             use super::*;
 
-            fn timestamp_in_n_secs(secs: u64) -> DateTime<Utc> {
-                std::time::SystemTime::from(SystemTime::now() + Duration::from_secs(secs)).into()
+            static RFC2822_PRINTER: rfc2822::DateTimePrinter = rfc2822::DateTimePrinter::new();
+
+            fn timestamp_in_n_secs(secs: u64) -> Timestamp {
+                std::time::SystemTime::from(SystemTime::now() + Duration::from_secs(secs))
+                    .try_into()
+                    .unwrap()
             }
 
             fn rfc2822_date_in_n_secs(secs: u64) -> String {
-                timestamp_in_n_secs(secs).to_rfc2822()
+                RFC2822_PRINTER
+                    .timestamp_to_string(&timestamp_in_n_secs(secs))
+                    .unwrap()
             }
 
             #[rstest]
@@ -384,8 +397,8 @@ mod tests {
         #[case::rfc2822_date(
             "Wed, 21 Oct 2015 07:28:00 GMT",
             {
-                let expected = DateTime::parse_from_rfc2822("Wed, 21 Oct 2015 07:28:00 GMT").unwrap();
-                Some(RetryAfterHeaderValue::Timestamp(expected.into()))
+                let expected = RFC2822_PARSER.parse_timestamp("Wed, 21 Oct 2015 07:28:00 GMT").unwrap();
+                Some(RetryAfterHeaderValue::Timestamp(expected))
             },
         )]
         #[case::invalid_rfc2822_date("Foo, 21 Oct 2015 07:28:00 GMT", None)]
@@ -409,11 +422,13 @@ mod tests {
         )]
         #[case::zero("0", Some(RetryAfterHeaderValue::SleepTime(Duration::ZERO)))]
         #[case::unix_timestamp(
-            DateTime::parse_from_rfc2822("Wed, 21 Oct 2015 07:28:00 GMT").unwrap().timestamp().to_string(),
-            {
-                let expected = DateTime::parse_from_rfc2822("Wed, 21 Oct 2015 07:28:00 GMT").unwrap();
-                Some(RetryAfterHeaderValue::Timestamp(expected.into()))
-            },
+            RFC2822_PARSER.parse_timestamp("Wed, 21 Oct 2015 07:28:00 GMT")
+                .unwrap()
+                .as_second()
+                .to_string(),
+            Some(RetryAfterHeaderValue::Timestamp(
+                RFC2822_PARSER.parse_timestamp("Wed, 21 Oct 2015 07:28:00 GMT").unwrap()
+            ))
         )]
         #[case::invalid_string("The quick brown fox jumped over the lazy dog", None)]
         #[case::empty_string("", None)]
@@ -424,6 +439,14 @@ mod tests {
             let val = HeaderValue::from_str(val.as_ref()).unwrap();
             let actual = parse_x_rate_limit_reset_header(&val);
             assert_eq!(actual, expected);
+        }
+
+        #[test]
+        fn foo() {
+            let expected = RFC2822_PARSER.parse_timestamp("Wed, 21 Oct 2015 07:28:00 GMT");
+            if expected.is_err() {
+                println!("{:?}", expected);
+            }
         }
     }
 }

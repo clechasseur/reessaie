@@ -1,6 +1,6 @@
 [package]
 name = "reessaie"
-version = "5.0.0"
+version = "6.0.0"
 authors = [ "Charles Lechasseur <shiftingbeard@outlook.com>" ]
 edition = "2024"
 rust-version = "1.88.0"
@@ -30,19 +30,19 @@ check-cfg = [ "cfg(tarpaulin)", "cfg(tarpaulin_include)", "cfg(coverage)", "cfg(
 
 [dependencies]
 async-trait = "0.1.92"
-chrono = "0.4.45"
-http = "1.5.0"
+http = "1.6.0"
+jiff = "1.1.1"
 reqwest = "0.13.5"
 reqwest-middleware = "0.5.2"
 reqwest-retry = "0.9.1"
-tokio = { version = "1.53.1", features = ["rt"] }
-tracing = "0.1.44"
+tokio = { version = "1.54.2", features = ["rt"] }
+tracing = "0.1.45"
 
 [dev-dependencies]
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 assert_matches = "1.5.0"
 mock_instant = "0.6.1"
-rstest = "0.29.0"
-tokio = { version = "1.53.1", features = ["macros"] }
+rstest = "0.29.1"
+tokio = { version = "1.54.2", features = ["macros"] }
 tracing-test = "0.2.6"
 wiremock = "0.6.5"
